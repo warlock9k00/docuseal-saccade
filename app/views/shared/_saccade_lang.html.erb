@@ -100,6 +100,13 @@
         var o = document.createElement('span'); o.className = sp.className + ' slang-o'; o.textContent = ru;
         sp.style.display = 'none'; sp.parentNode.insertBefore(o, sp.nextSibling);
       });
+      // drop-down options (form.vue: select > option): the Russian text goes into the label attribute, which the browser
+      // shows instead of the option's own text; Vue's text node and the stored English value are left alone
+      document.querySelectorAll('select option').forEach(function (o) {
+        var ru = OPTIONS_RU[o.value];
+        if (ru) { if (o.getAttribute('label') !== ru) { o.setAttribute('label', ru); o.setAttribute('data-slang-l', ''); } }
+        else if (o.hasAttribute('data-slang-l')) { o.removeAttribute('label'); o.removeAttribute('data-slang-l'); }
+      });
     }
     function read () { return lang; }
     function save () {

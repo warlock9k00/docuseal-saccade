@@ -125,6 +125,9 @@
           JSON.parse(host.dataset.fields || '[]').forEach(function (f) {
             if (f.type !== 'text') return;
             for (var i = 0; i < RULES.length; i++) if (RULES[i][0].test(f.name || '')) { map[f.uuid] = RULES[i][1]; return; }
+            // 28.11: no rule -> the normal keyboard, but no autocorrect: on a phone it rewrote what people typed in countries,
+            // bank details and amounts ("israel" -> "drawl", "usd 1000" -> "as 1000"), and that went into the signed PDF
+            map[f.uuid] = OFF;
           });
         } catch (e) {}
       }
@@ -158,25 +161,83 @@
     var ACC = '#291334', DONE = '#12b76a', LINE = '#e7e1ec', MUTED = '#8a7f95', INK = '#1e252d';
     var CHECK = '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     function T (en, ru) { return window.SaccadeLang ? window.SaccadeLang.t(en, ru) : en; }
-    var host = null, steps = null, plainSteps = true, root = null, open = false, lastSig = '', initVals = {};
+    var host = null, all = [], byUuid = {}, steps = null, root = null, open = false, lastSig = '', live = {};
 
     function esc (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
-    function empty (v) { return v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length); }
+    function empty (v) { return v === null || v === undefined || v === '' || v === false || (Array.isArray(v) && !v.length); }
     function label (f) {
       var n = (f.title || f.name || f.type || '').replace(/\s*\(.*\)\s*$/, '').replace(/,\s+if\s.*$/i, '');
       return n.charAt(0).toUpperCase() + n.slice(1);
     }
 
-    // the same steps as DocuSeal's form.vue stepFields (3.3.8): field order, verification last, plain checkboxes grouped
-    function buildSteps () {
-      var fields = JSON.parse(host.dataset.fields || '[]'), ver = [], out = [];
+    // the fields that can become steps, in DocuSeal's order (form.vue stepFields, 3.3.8): verification last, no read-only ones
+    function listFields () {
+      var fields = JSON.parse(host.dataset.fields || '[]'), ver = [];
       var list = fields.filter(function (f) {
+        byUuid[f.uuid] = f;
         if (f.type === 'verification' || f.type === 'kba') { ver.push(f); return false; }
         return !f.readonly;
       });
       if (ver.length) list.push(ver.pop());
-      list.forEach(function (f) {
-        if ((f.conditions || []).length) plainSteps = false;
+      return list;
+    }
+
+    // 28.11: what the signer has entered so far. The page gives the saved values once (data-values); after that the only
+    // live source is the open step's own controls (DocuSeal 3.3.8: id = field uuid, or name = values[uuid]; a checkbox
+    // step has just the id). Steps that are not open keep the last value seen here. Before this the list looked only at
+    // the text on the sheet and at the values of the page load: a ticked box with no place on the sheet stayed "empty"
+    // (false "Not ready to send" on the last step), and the open step was judged by the field name shown on the sheet.
+    function track () {
+      var form = document.getElementById('steps_form');
+      if (!form) return;
+      all.forEach(function (f) {
+        var el = form.querySelector('[id="' + f.uuid + '"]'), named;
+        if (el && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) { live[f.uuid] = el.type === 'checkbox' ? el.checked : el.value; return; }
+        if (f.type === 'checkbox') return;
+        named = form.querySelectorAll('[name="values[' + f.uuid + ']"],[name="values[' + f.uuid + '][]"]');
+        if (!named.length) return;
+        named = [].filter.call(named, function (e) { return /checkbox|radio/.test(e.type) ? e.checked : e.value; }).map(function (e) { return e.value; });
+        live[f.uuid] = f.type === 'multiple' ? named : (named[0] || '');
+      });
+    }
+
+    // 28.11: a field whose conditions are not met is not a step (W-8BEN: line 4 without "mailing address is different").
+    // Same rules as DocuSeal's check_field_conditions / check_field_condition (lib/submitters/submit_values.rb, 3.3.8).
+    function met (f, depth) {
+      var acc = [];
+      (f.conditions || []).forEach(function (c) {
+        var r = cond(c, depth);
+        acc.push(c.operation === 'or' && acc.length ? acc.pop() || r : r);
+      });
+      return acc.indexOf(false) < 0;
+    }
+
+    function cond (c, depth) {
+      var src = byUuid[c.field_uuid], v = live[c.field_uuid], a = c.action, pos, opt;
+      var vals = empty(v) ? [] : [].concat(v).map(String);
+      var shown = !src || depth > 5 || met(src, depth + 1);
+      if (a === 'empty' || a === 'unchecked') return src ? !filled(src) : !vals.length;
+      if (a === 'not_empty' || a === 'checked') return (src ? filled(src) : !!vals.length) && shown;
+      if (!src) return true;
+      if (src.type === 'number' && (a === 'equal' || a === 'not_equal')) {
+        return vals.length && !empty(c.value) ? (Math.abs(parseFloat(vals[0]) - parseFloat(c.value)) < 1e-9) === (a === 'equal') : false;
+      }
+      if (a === 'greater_than' || a === 'less_than') {
+        if (!vals.length || empty(c.value)) return false;
+        return a === 'greater_than' ? parseFloat(vals[0]) > parseFloat(c.value) : parseFloat(vals[0]) < parseFloat(c.value);
+      }
+      if (['equal', 'contains', 'not_equal', 'does_not_contain'].indexOf(a) < 0) return true;
+      pos = a === 'equal' || a === 'contains';
+      if (!src.options) return pos ? vals.indexOf(String(c.value)) >= 0 : false;
+      opt = src.options.filter(function (o) { return o.uuid === c.value; })[0];
+      if (!opt) return false;
+      return (vals.indexOf(String(opt.value || 'Option ' + (src.options.indexOf(opt) + 1))) >= 0) === pos && (!pos || shown);
+    }
+
+    // the steps as DocuSeal shows them now: fields with unmet conditions left out, plain checkboxes grouped
+    function buildSteps () {
+      var out = [];
+      all.filter(function (f) { return met(f, 0); }).forEach(function (f) {
         var prev = out[out.length - 1];
         if (f.type === 'checkbox' && prev && prev[0].type === 'checkbox' && !f.description) prev.push(f); else out.push([f]);
       });
@@ -195,15 +256,13 @@
     }
 
     function filled (f) {
-      if (f.type === 'radio') return !!document.querySelector('input[name="radio-area-' + f.uuid + '"]:checked');
+      if (f.type === 'radio' && document.querySelector('input[name="radio-area-' + f.uuid + '"]:checked')) return true;
       var els = (f.areas || []).map(areaEl).filter(Boolean);
-      if (!els.length) return !empty(initVals[f.uuid]);
-      return els.some(function (e) {
-        if (e.querySelector('input:checked') || e.querySelector('img')) return true;
-        if (['checkbox', 'multiple', 'signature', 'initials', 'image', 'stamp', 'file'].indexOf(f.type) >= 0) return false;
-        var t = e.innerText.trim().toLowerCase(), n = (f.name || '').toLowerCase();
-        return !!t && n.indexOf(t.slice(0, 12)) !== 0 && t.indexOf('type here') !== 0;
-      });
+      if (els.some(function (e) { return e.querySelector('input:checked') || e.querySelector('img'); })) return true;
+      // a tick or a picture on the sheet is the value itself; text on the sheet is not (the open step shows the field
+      // name there, translated or not), so everything else goes by the values
+      if (els.length && ['checkbox', 'signature', 'initials', 'image', 'stamp'].indexOf(f.type) >= 0) return false;
+      return !empty(live[f.uuid]) || !empty(f.default_value);
     }
 
     // DocuSeal 3.3.8: header #signing_form_header is sticky z-50 (static from 1230 px), the step form sits in a fixed z-50 layer
@@ -217,11 +276,14 @@
     }
 
     function state () {
+      track();
+      steps = buildSteps();
       var dots = [].slice.call(document.querySelectorAll('.steps-progress button'));
       var nav = document.querySelector('.steps-progress');
       var completed = !!(nav && nav.closest('nav[aria-hidden="true"]'));
-      var cur = -1;
-      dots.forEach(function (d, i) { if (/steps-progress-current/.test(d.className)) cur = i; });
+      // our steps and DocuSeal's dots are the same list only while their counts match
+      var dotsOk = dots.length === steps.length, cur = -1;
+      if (dotsOk) dots.forEach(function (d, i) { if (/steps-progress-current/.test(d.className)) cur = i; });
       var rows = steps.map(function (st, i) {
         var req = st.some(function (f) { return f.required; });
         var a = st[0].areas && st[0].areas[0];
@@ -230,7 +292,7 @@
       });
       var todo = rows.filter(function (r) { return r.req && !r.done; });
       var page = document.querySelector('[id^="page-"]');
-      return { rows: rows, todo: todo, next: todo[0] || null, completed: completed, dotsOk: plainSteps && dots.length === steps.length,
+      return { rows: rows, todo: todo, next: todo[0] || null, completed: completed, dotsOk: dotsOk,
         // the card may sit on the PDF's white margin (~8% of the page width), never over the text
         mobile: innerWidth < 768, textLeft: page ? Math.round(page.getBoundingClientRect().left + page.getBoundingClientRect().width * 0.08) : 0, top: topOffset() };
     }
@@ -322,8 +384,9 @@
     function boot () {
       host = document.querySelector('submission-form');
       if (!host || !host.dataset.fields) return false;
+      all = listFields();
+      try { live = JSON.parse(host.dataset.values || '{}') || {}; } catch (e) { live = {}; }
       steps = buildSteps();
-      try { initVals = JSON.parse(host.dataset.values || '{}') || {}; } catch (e) { initVals = {}; }
       var css = document.createElement('style');
       css.textContent = [
         '.snav-card,.snav-top{position:fixed;z-index:35;color:' + INK + ';font-size:13px;line-height:1.25}.snav-top.snav-open{z-index:51}',
