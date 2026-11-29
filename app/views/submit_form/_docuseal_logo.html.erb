@@ -101,7 +101,8 @@
       address suggestion; phone -> phone pad; names, address, city, company, capacity -> Capital Each Word, no autocorrect;
       tax/registration/agreement numbers -> CAPITALS, no autocorrect; login -> no capitals, no autocorrect. Dates written as
       text keep the normal keyboard. Type stays "text", so DocuSeal's own handling is unchanged. The keyboard language cannot be
-      set by a page (iOS keeps the last one). New field names in a template -> extend RULES. %>
+      set by a page (iOS keeps the last one). New field names in a template -> extend RULES.
+      2026-11-29: the same script hides DocuSeal's "Set today" button on a date-of-birth step. %>
   <script nonce="<%= content_security_policy_nonce %>">
   (function () {
     if (window.__saccadeKb) return;
@@ -122,13 +123,25 @@
       if (!map) {
         map = {};
         try {
+          var dob = [];
           JSON.parse(host.dataset.fields || '[]').forEach(function (f) {
+            // 29.11: DocuSeal puts "Set today" on every date step that has no max date. On a date of birth it is only a way
+            // to put today's date into that line of a tax form. Hidden for date fields named "… birth …"; a browser
+            // without CSS :has() keeps the button.
+            if (f.type === 'date' && /birth|рожд/i.test(f.name || '')) {
+              dob.push('#steps_form:has([id="' + String(f.uuid).replace(/[^\w-]/g, '') + '"]) .set-current-date-button');
+            }
             if (f.type !== 'text') return;
             for (var i = 0; i < RULES.length; i++) if (RULES[i][0].test(f.name || '')) { map[f.uuid] = RULES[i][1]; return; }
             // 28.11: no rule -> the normal keyboard, but no autocorrect: on a phone it rewrote what people typed in countries,
             // bank details and amounts ("israel" -> "drawl", "usd 1000" -> "as 1000"), and that went into the signed PDF
             map[f.uuid] = OFF;
           });
+          if (dob.length) {
+            var st = document.createElement('style');
+            st.textContent = dob.join(',') + '{display:none!important}';
+            document.head.appendChild(st);
+          }
         } catch (e) {}
       }
       // Vue may reuse one input for the next step's field (new id): strip what was set for the previous field
@@ -369,6 +382,25 @@
       }
     }
 
+    // 29.11: the name of the active field over the sheet (DocuSeal's .field-area-active-label: one line that starts at the
+    // field's left edge) ran past the right edge of the page on a phone and was cut there — 36 of 124 names at 390 px.
+    // Keep it on the page: wrap at the page width (it grows upwards, CSS in boot) and move it left as far as needed.
+    function fitLabels () {
+      [].forEach.call(document.querySelectorAll('.field-area-active-label'), function (l) {
+        var pg = l.closest('[id^="page-"]');
+        if (!pg) return;
+        var p = pg.getBoundingClientRect(), mw = Math.max(120, Math.round(p.width) - 8) + 'px';
+        if (l.style.maxWidth !== mw) l.style.maxWidth = mw;
+        // the box as measured already carries the shift set last time (data-sdx)
+        var r = l.getBoundingClientRect(), cur = parseFloat(l.getAttribute('data-sdx')) || 0;
+        var over = Math.ceil(r.right + cur - (p.right - 4)), room = Math.floor(r.left + cur - (p.left + 4));
+        var dx = Math.max(0, Math.min(over, room));
+        if (dx === cur) return;
+        l.style.transform = dx ? 'translateX(-' + dx + 'px)' : '';
+        l.setAttribute('data-sdx', dx);
+      });
+    }
+
     function go (i) {
       var s = root.__s;
       var exp = document.getElementById('expand_form_button');
@@ -407,6 +439,9 @@
         // 24.11 (Sasha: "the menu covers the header"): at the top of the page the document starts below the bar, not under it
         // (bar = header bottom + 12 px, its height --snav-h, then 8 px)
         'html.shdr body:has(.snav-top) #signing_form_header{margin-bottom:calc(var(--snav-h, 40px) + 20px)!important}',
+        // 29.11: the active field's name may wrap (fitLabels sets its max width); bottom-anchored with the same 8 px gap
+        // as DocuSeal's -top-7, so a second line goes up, not onto the field
+        '.field-area-active-label{top:auto!important;bottom:calc(100% + 8px);white-space:normal!important;width:max-content;overflow-wrap:anywhere}',
         '.steps-progress button[data-snav]{background:#fff!important;border-color:' + ACC + '!important}',
         '.steps-progress button[data-snav=done]{background:' + DONE + '!important;border-color:' + DONE + '!important}',
         '.steps-progress button[data-snav=next]{background:' + ACC + '!important}',
@@ -439,11 +474,15 @@
       });
       ['scroll', 'resize', 'input', 'change', 'click'].forEach(function (ev) { addEventListener(ev, function () { setTimeout(safe, 50); }, { passive: true, capture: true }); });
       setInterval(safe, 800);
+      // the name appears when DocuSeal switches the step — after "Next" that is later than the click: fit it at once
+      new MutationObserver(function () { try { fitLabels(); } catch (e) {} }).observe(document.body, { childList: true, subtree: true, characterData: true });
       if (window.SaccadeLang) window.SaccadeLang.onChange(function () { lastSig = ''; safe(); });
       return true;
     }
 
-    function safe () { try { render(); } catch (e) { if (window.console) console.warn('saccade nav', e); } }
+    function safe () {
+      [render, fitLabels].forEach(function (fn) { try { fn(); } catch (e) { if (window.console) console.warn('saccade nav', e); } });
+    }
     function start () { try { if (boot()) safe(); } catch (e) { if (window.console) console.warn('saccade nav', e); } }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else setTimeout(start, 0);
   })();
