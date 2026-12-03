@@ -150,3 +150,32 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
   })();
 </script>
+<%# Saccade, 2026-12-03 (Sasha: on a personal link the address is fixed and cannot be changed — give a way out): on the invited-signer
+    code screen (submit_form/email_2fa, both before and after "Send code") a line under the sentence with the masked address:
+    "Not your email? Write to legal@… and we will send a new link." The address itself stays fixed: the code is the proof that the
+    invited person signs, and letting anyone with the link redirect it would defeat that. A new link = a new invite (ds invite). %>
+<script nonce="<%= content_security_policy_nonce %>">
+  (function () {
+    function T (en, ru) { return window.SaccadeLang ? window.SaccadeLang.t(en, ru) : en; }
+    function run () {
+      if (!document.querySelector('input[name="submitter_slug"]') || document.getElementById('saccade-not-my-email')) return;
+      var text = Array.prototype.find.call(document.querySelectorAll('.max-w-md .space-y-6 > div'), function (d) {
+        return !d.querySelector('form, input, button') && /\*/.test(d.textContent) && /@/.test(d.textContent);
+      });
+      if (!text) return;
+      var p = document.createElement('div');
+      p.id = 'saccade-not-my-email';
+      p.style.cssText = 'margin-top:8px;font-size:14px;line-height:1.4;opacity:.75';
+      function say () {
+        p.innerHTML = T('Not your email? Write to ', 'Не ваша почта? Напишите на ') +
+          '<a href="mailto:legal@saccadeproduction.com">legal@saccadeproduction.com</a>' +
+          T(' and we will send you a new link.', ' — пришлём новую ссылку.');
+      }
+      say();
+      text.appendChild(p);
+      if (window.SaccadeLang) window.SaccadeLang.onChange(say);
+    }
+    function later () { setTimeout(run, 0); }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', later); else later();
+  })();
+</script>
