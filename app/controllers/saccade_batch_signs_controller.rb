@@ -8,6 +8,9 @@
 # this request's IP and browser, and ProcessSubmitterCompletionJob sends the completed copies as usual.
 # A submission is offered only if the user's fields are: signature (any), checkbox (ticked by the confirmation),
 # read-only or defaulted fields (e.g. today's date) and optional fields left empty. Anything else — sign in the form.
+# 2026-12-05: the page shows what the other signers entered (config/initializers/saccade_review.rb). A submission with a
+# flagged entry — a placeholder, a one-word name, a password-like string, an answer in another script, a value unlike
+# the contact card — gets no tick box and is refused by create: it is signed in the form, after a look.
 # Modification of DocuSeal 3.3.8 (AGPL-3.0); source: https://github.com/warlock9k00/docuseal-saccade.
 class SaccadeBatchSignsController < ApplicationController
   skip_authorization_check
@@ -15,6 +18,9 @@ class SaccadeBatchSignsController < ApplicationController
   CONFIRMATION = 'I, %<name>s, am authorized to sign on behalf of the company named in each document. ' \
                  'I have reviewed each of the %<docs>s listed above and intend to electronically sign ' \
                  'each of them for the company with my saved signature.'
+
+  REFUSED_FLAGGED = 'entries need a check — sign it in the form'
+  REFUSED_INPUT = 'needs your input — sign it in the form'
 
   def self.confirmation_text(user, count)
     format(CONFIRMATION, name: user.full_name.presence || user.email, docs: count == 1 ? '1 document' : "#{count} documents")
@@ -35,6 +41,7 @@ class SaccadeBatchSignsController < ApplicationController
   def index
     @signature = UserConfigs.load_signature(current_user)
     @items = pending_items
+    @review_available = review_available?
     @results = flash[:saccade_batch_results]
   end
 
@@ -46,12 +53,13 @@ class SaccadeBatchSignsController < ApplicationController
     end
 
     ids = Array(params[:submitter_ids]).map(&:to_i)
-    items = pending_items.select { |i| i[:batchable] && ids.include?(i[:submitter].id) }
-    return redirect_to(saccade_batch_sign_path, alert: 'Nothing selected.') if items.empty?
+    chosen = pending_items.select { |i| ids.include?(i[:submitter].id) }
+    return redirect_to(saccade_batch_sign_path, alert: 'Nothing selected.') if chosen.empty?
 
+    refused, items = chosen.partition { |i| i[:flagged] || !i[:batchable] }
     batch = { 'batch_id' => SecureRandom.uuid, 'batch_size' => items.size,
               'confirmation' => self.class.confirmation_text(current_user, items.size) }
-    results = items.map { |item| sign!(item, signature, batch) }
+    results = refused.map { |item| refusal(item) } + items.map { |item| sign!(item, signature, batch) }
 
     flash[:saccade_batch_results] = results
     redirect_to saccade_batch_sign_path
@@ -79,7 +87,36 @@ class SaccadeBatchSignsController < ApplicationController
     fields = submission.template_fields.select { |f| f['submitter_uuid'] == submitter.uuid }
     blocker = fields.find { |f| !batchable_field?(f) }
 
-    { submitter:, submission:, fields:, others:, batchable: blocker.nil?, blocker: blocker&.dig('name') }
+    review = review_of(submission, submitter)
+    { submitter:, submission:, fields:, others:, batchable: blocker.nil?, blocker: blocker&.dig('name'),
+      review:, flagged: flagged?(review) }
+  end
+
+  def review_available?
+    defined?(SaccadeReview) ? true : false
+  end
+
+  # What the other signers entered, with flags; nil when it cannot be built.
+  def review_of(submission, submitter)
+    return unless review_available?
+
+    previous = defined?(SaccadeContacts) ? SaccadeReview.card_previous(submission, SaccadeContacts) : {}
+    SaccadeReview.report(submission, 'except' => submitter.uuid, 'previous' => previous)
+  rescue StandardError => e
+    Rails.logger.error("[saccade_batch_sign] review of submission #{submission.id}: #{e.class}: #{e.message}")
+    nil
+  end
+
+  # A flagged entry keeps the document out of the batch. So does a review that failed: what cannot be checked here
+  # has to be read in the form. Without the review module nothing is flagged — the page says so at the top.
+  def flagged?(review)
+    return false unless review_available?
+
+    review.nil? || SaccadeReview.flag_count(review).positive?
+  end
+
+  def refusal(item)
+    { 'id' => item[:submission].id, 'ok' => false, 'error' => item[:flagged] ? REFUSED_FLAGGED : REFUSED_INPUT }
   end
 
   # SHA-256 of the PDF the user reviewed: the last signed result of the other signers.

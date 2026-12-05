@@ -1,7 +1,13 @@
-<%# Saccade, 2026-11-25: batch signing page for the company (see app/controllers/saccade_batch_signs_controller.rb). Modification of DocuSeal 3.3.8 (AGPL-3.0); source: https://github.com/warlock9k00/docuseal-saccade %>
+<%# Saccade, 2026-11-25: batch signing page for the company (see app/controllers/saccade_batch_signs_controller.rb). 2026-12-05: what the other signers entered is shown under each document (_entries.html.erb); documents with a flagged entry get no tick box. Modification of DocuSeal 3.3.8 (AGPL-3.0); source: https://github.com/warlock9k00/docuseal-saccade %>
+<% ready = @items.select { |i| i[:batchable] && !i[:flagged] } %>
+<% to_check = @items.select { |i| i[:flagged] } %>
+<% manual = @items.reject { |i| i[:batchable] || i[:flagged] } %>
+<% signed_line = lambda do |o| %>
+  <span class="text-sm"><%= o.name.presence || o.email %> <span class="text-base-content/60">signed <%= l(o.completed_at.in_time_zone(current_user.account.timezone), format: :short) rescue o.completed_at.to_date %></span></span><br>
+<% end %>
 <div class="max-w-4xl mx-auto px-2 mb-10">
   <h1 class="text-3xl md:text-4xl font-bold mt-4 mb-2">To sign</h1>
-  <p class="text-base-content/70 mb-6">Everyone else has signed these. Open each to review, tick the ones to sign, confirm once.</p>
+  <p class="text-base-content/70 mb-6">Everyone else has signed these. Read what was entered, open each to review, tick the ones to sign, confirm once.</p>
 
   <% if @results.present? %>
     <div class="rounded-xl border border-base-300 p-4 mb-6">
@@ -21,32 +27,44 @@
     </div>
   <% end %>
 
-  <% batchable = @items.select { |i| i[:batchable] } %>
-  <% manual = @items.reject { |i| i[:batchable] } %>
+  <% unless @review_available %>
+    <div class="rounded-xl bg-yellow-100 p-4 mb-6">
+      <span class="font-semibold">Entry review is unavailable.</span>
+      This page cannot show what the signers entered. Open each document and read the entries before you sign.
+    </div>
+  <% end %>
+
+  <% if to_check.any? %>
+    <div class="rounded-xl bg-yellow-100 p-4 mb-6">
+      <span class="font-semibold"><%= to_check.size == 1 ? '1 document needs' : "#{to_check.size} documents need" %> a check before signing.</span>
+      <a href="#saccade_batch_check" class="link">See what looks wrong</a>
+    </div>
+  <% end %>
 
   <% if @items.empty? %>
     <p class="text-lg">Nothing to sign.</p>
   <% else %>
-    <%= form_tag saccade_batch_sign_path, method: :post, id: 'saccade_batch_form' do %>
-      <%= hidden_field_tag :timezone, '', id: 'saccade_batch_tz' %>
-      <div class="rounded-xl border border-base-300 divide-y divide-base-300 mb-6">
-        <% batchable.each do |item| %>
-          <% s = item[:submission] %>
-          <label class="flex items-start gap-3 p-4 cursor-pointer">
-            <%= check_box_tag 'submitter_ids[]', item[:submitter].id, true, class: 'checkbox mt-1' %>
-            <span class="flex-1">
-              <span class="font-semibold"><%= s.template&.name || s.name %></span>
-              <span class="text-base-content/60"> · #<%= s.id %></span><br>
-              <% item[:others].each do |o| %>
-                <span class="text-sm"><%= o.name.presence || o.email %> <span class="text-base-content/60">signed <%= l(o.completed_at.in_time_zone(current_user.account.timezone), format: :short) rescue o.completed_at.to_date %></span></span><br>
-              <% end %>
-            </span>
-            <%= link_to 'Open', "/to-sign/open/#{item[:submitter].id}", target: '_blank', class: 'btn btn-sm btn-outline' %>
-          </label>
-        <% end %>
-      </div>
+    <% if ready.any? %>
+      <%= form_tag saccade_batch_sign_path, method: :post, id: 'saccade_batch_form' do %>
+        <%= hidden_field_tag :timezone, '', id: 'saccade_batch_tz' %>
+        <div class="rounded-xl border border-base-300 divide-y divide-base-300 mb-6">
+          <% ready.each do |item| %>
+            <% s = item[:submission] %>
+            <div class="p-4">
+              <div class="flex items-start gap-3">
+                <%= check_box_tag 'submitter_ids[]', item[:submitter].id, true, id: "saccade_batch_#{item[:submitter].id}", class: 'checkbox mt-1' %>
+                <label for="saccade_batch_<%= item[:submitter].id %>" class="flex-1 cursor-pointer">
+                  <span class="font-semibold"><%= s.template&.name || s.name %></span>
+                  <span class="text-base-content/60"> · #<%= s.id %></span><br>
+                  <% item[:others].each { |o| signed_line.call(o) } %>
+                </label>
+                <%= link_to 'Open', "/to-sign/open/#{item[:submitter].id}", target: '_blank', class: 'btn btn-sm btn-outline' %>
+              </div>
+              <%= render 'entries', review: item[:review], available: @review_available %>
+            </div>
+          <% end %>
+        </div>
 
-      <% if batchable.any? %>
         <% if @signature.present? %>
           <div class="mb-4">
             <div class="text-sm text-base-content/60 mb-1">Your saved signature</div>
@@ -55,10 +73,34 @@
         <% end %>
         <label class="flex items-start gap-3 mb-4 cursor-pointer">
           <%= check_box_tag :reviewed, '1', false, class: 'checkbox mt-1', required: true %>
-          <span id="saccade_batch_text" data-template="<%= SaccadeBatchSignsController.confirmation_text(current_user, 999_999) %>"><%= SaccadeBatchSignsController.confirmation_text(current_user, batchable.size) %></span>
+          <span id="saccade_batch_text" data-template="<%= SaccadeBatchSignsController.confirmation_text(current_user, 999_999) %>"><%= SaccadeBatchSignsController.confirmation_text(current_user, ready.size) %></span>
         </label>
-        <button type="submit" id="saccade_batch_submit" class="btn btn-neutral text-base" <%= 'disabled data-nosig' if @signature.blank? %> data-turbo="false">Sign <span id="saccade_batch_n"><%= batchable.size == 1 ? '1 document' : "#{batchable.size} documents" %></span></button>
+        <button type="submit" id="saccade_batch_submit" class="btn btn-neutral text-base" <%= 'disabled data-nosig' if @signature.blank? %> data-turbo="false">Sign <span id="saccade_batch_n"><%= ready.size == 1 ? '1 document' : "#{ready.size} documents" %></span></button>
       <% end %>
+    <% end %>
+
+    <% if to_check.any? %>
+      <h2 id="saccade_batch_check" class="text-xl font-bold mt-8 mb-2">Check before signing</h2>
+      <p class="text-base-content/70 mb-2">Something in these entries looks wrong, so they are not signed in a batch. Ask the signer to redo the form — or, if the entry is right, sign it in the form.</p>
+      <div class="rounded-xl border border-base-300 divide-y divide-base-300">
+        <% to_check.each do |item| %>
+          <% s = item[:submission] %>
+          <div class="p-4">
+            <div class="flex items-start gap-3">
+              <span class="flex-1">
+                <span class="font-semibold"><%= s.template&.name || s.name %></span>
+                <span class="text-base-content/60"> · #<%= s.id %></span><br>
+                <% item[:others].each { |o| signed_line.call(o) } %>
+              </span>
+              <%= link_to 'Open', "/to-sign/open/#{item[:submitter].id}", target: '_blank', class: 'btn btn-sm btn-outline' %>
+            </div>
+            <%= render 'entries', review: item[:review], available: @review_available %>
+            <div class="mt-3">
+              <%= link_to 'Sign in the form', submit_form_path(slug: item[:submitter].slug), target: '_blank', class: 'btn btn-sm btn-outline' %>
+            </div>
+          </div>
+        <% end %>
+      </div>
     <% end %>
 
     <% if manual.any? %>
@@ -66,9 +108,12 @@
       <p class="text-base-content/70 mb-2">These have fields that need your input.</p>
       <div class="rounded-xl border border-base-300 divide-y divide-base-300">
         <% manual.each do |item| %>
-          <div class="flex items-center gap-3 p-4">
-            <span class="flex-1"><span class="font-semibold"><%= item[:submission].template&.name %></span> · #<%= item[:submission].id %> <span class="text-base-content/60">(<%= item[:blocker] %>)</span></span>
-            <%= link_to 'Sign', submit_form_path(slug: item[:submitter].slug), target: '_blank', class: 'btn btn-sm btn-outline' %>
+          <div class="p-4">
+            <div class="flex items-center gap-3">
+              <span class="flex-1"><span class="font-semibold"><%= item[:submission].template&.name %></span> · #<%= item[:submission].id %> <span class="text-base-content/60">(<%= item[:blocker] %>)</span></span>
+              <%= link_to 'Sign', submit_form_path(slug: item[:submitter].slug), target: '_blank', class: 'btn btn-sm btn-outline' %>
+            </div>
+            <%= render 'entries', review: item[:review], available: @review_available %>
           </div>
         <% end %>
       </div>
