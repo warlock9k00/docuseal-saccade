@@ -24,7 +24,8 @@ module SaccadeI18n
   TEXTS_PATH = Rails.root.join('config/saccade_texts.yml').to_s
   CYR = /[А-Яа-яЁё]/
   LAT = /[A-Za-z]/
-  # Latin words allowed inside Russian text (proper names, document labels)
+  # Latin words allowed inside Russian text (proper names, document labels). Names of projects and documents are not
+  # here but in the texts file (latin_ok_ru), which is not published: see latin_ok.
   LATIN_OK = /Saccade|Media|House|Inc|NDA|Exhibit|Hetzner|Google|Spacemail|DocuSeal|PDF|IP|Recipient|Latin|W-8BEN|IRS|SSN|ITIN|FTIN|GIIN|FATCA|NFFE|EIN|Ltd|LLC|GmbH|IBAN|SWIFT|BIC|ABA|Israel|\b[IVX]+\b|\b[A-D]\b|legal@\S+|https?:\/\/\S+|\]\([^)]*\)/
 
   module_function
@@ -44,6 +45,12 @@ module SaccadeI18n
   end
 
   def options_ru = texts['options_ru'] || {}
+
+  # LATIN_OK plus the words listed in the texts file under latin_ok_ru
+  def latin_ok
+    extra = Array(texts['latin_ok_ru']).map(&:to_s).reject(&:empty?)
+    extra.empty? ? LATIN_OK : Regexp.union(LATIN_OK, *extra)
+  end
 
   # template name -> Russian name, plus generic parts (test copies)
   def names_ru
@@ -151,6 +158,7 @@ module SaccadeI18n
   def audit
     out = []
     t = texts
+    ok = latin_ok
     tpls = Template.where(archived_at: nil).where.not(folder_id: TemplateFolder.where(name: 'TEST audit').select(:id))
     tpls.each do |tpl|
       tpl.fields.each do |f|
@@ -164,7 +172,7 @@ module SaccadeI18n
 
       out << "#{where}: нет en" if h['en'].blank?
       out << "#{where}: нет ru" if h['ru'].blank?
-      rest = h['ru'].to_s.gsub(LATIN_OK, '')
+      rest = h['ru'].to_s.gsub(ok, '')
       out << "#{where}: латиница в русском — #{rest.scan(/[A-Za-z][A-Za-z.\-]+/).uniq.first(5).join(', ')}" if rest.match?(/[A-Za-z]{2,}/)
       out << "#{where}: кириллица в английском" if h['en'].to_s.match?(CYR)
     end

@@ -12,6 +12,8 @@ This branch (`saccade`) is the complete source code of the DocuSeal instance Sac
 | `config/initializers/saccade_mail_from_name.rb` | The sender name in e-mails comes from `SACCADE_MAIL_FROM_NAME` instead of the account name. The account name stays everywhere else. |
 | `config/initializers/saccade_contacts.rb`, `app/controllers/saccade_contacts_controller.rb`, `app/views/saccade_contacts/*` | Contact cards (`/contacts`): one card per signer email in `account_configs`, filled from signed forms and by hand; empty fields of a new form are prefilled from the card when the signer opens it (emailed link or shared link with the email code only). |
 
+The texts of the signing forms (step hints, Russian step titles, document names, the completion screen) are read at run time from `config/saccade_texts.yml` (see `config/initializers/saccade_i18n.rb`). That file is content, not code: it names our projects, clients and the people who sign, so it is kept outside this public repository and mounted on the server. Without it the forms show the texts stored in the templates.
+
 The table lists the main changes; the full list is `git diff 3.3.8 saccade --stat`. In production these files are mounted read-only into the official `docuseal/docuseal:3.3.8` image, see `saccade/run.example.sh`.
 
 Diff: `git diff 3.3.8 saccade -- app/`
