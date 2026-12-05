@@ -1,5 +1,6 @@
 <%# Saccade, 2026-11-24: top bar brand on every admin page and on sign-in / password pages: Saccade logo | small DocuSeal
     mark (attribution kept), same lockup as the signing pages, instead of the 37 px DocuSeal logo and the word DocuSeal.
+    2026-12-05: the bar wraps to two rows on a narrow screen (see the style below).
     The style also hides DocuSeal's sales links in the account menu (Console). Modification of DocuSeal 3.3.8 (AGPL-3.0); source: https://github.com/warlock9k00/docuseal-saccade. The Saccade logo is its owner's trademark and is not licensed under AGPL. %>
 <span id="saccade-nav-brand" class="flex items-center" style="gap:10px">
   <span class="flex items-center" style="gap:10px" role="img" aria-label="Saccade Media House"><img src="/saccade-media-house-logo.png" alt="" aria-hidden="true" width="195" height="30" style="display:block;max-width:100%;height:auto"></span>
@@ -11,5 +12,11 @@
 </span>
 <style>
   .dropdown-content li:has(>a[href*="console.docuseal"]){display:none}
+  /* 2026-12-05: when the brand and the buttons (To sign, Contacts, account) do not fit in one row, the buttons move
+     to a second row, right-aligned, instead of squeezing the logo and overlapping it */
+  nav:has(#saccade-nav-brand){flex-wrap:wrap;row-gap:10px}
+  nav:has(#saccade-nav-brand)>div{flex-shrink:0}
+  nav:has(#saccade-nav-brand)>div:last-child{margin-left:auto}
+  @media (max-width:359px){nav:has(#saccade-nav-brand) a.btn{margin-right:0!important}} /* 320 px phones: the row of buttons fits */
   @media (max-width:420px){#saccade-nav-brand .text-sm{display:none} #saccade-nav-brand img{width:auto!important;height:18px!important}}
 </style>

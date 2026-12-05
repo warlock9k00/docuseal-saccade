@@ -1,6 +1,6 @@
 <%# Saccade, 2026-11-27: one contact card (see config/saccade_contacts.rb). Modification of DocuSeal 3.3.8 (AGPL-3.0); source: https://github.com/warlock9k00/docuseal-saccade %>
 <% email = @card.value['email'] %>
-<div class="max-w-4xl mx-auto px-2 mb-10">
+<div class="mx-auto px-2" style="max-width:56rem;margin-bottom:2.5rem"><%# width and bottom margin inline: DocuSeal's built CSS has no max-w-4xl / mb-10 (2026-12-05) %>
   <div class="mt-4 mb-2"><%= link_to '← Contacts', saccade_contacts_path, class: 'link text-sm' %></div>
   <h1 class="text-3xl md:text-4xl font-bold mb-1"><%= @data['full_name'].presence || email %></h1>
   <p class="text-base-content/70 mb-6"><%= email %><% if @card.value['updated_at'] %> · updated <%= l(Time.zone.parse(@card.value['updated_at']).in_time_zone(current_account.timezone), format: :short) rescue @card.value['updated_at'] %><% end %></p>
