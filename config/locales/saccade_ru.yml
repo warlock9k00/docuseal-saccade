@@ -120,6 +120,15 @@ ru:
   text: "Текст"
   this_document_is_being_processed_refresh_the_page_to_view_the_final_version: "Документ обрабатывается. Обновите страницу, чтобы увидеть итоговую версию."
   view: "Открыть"
+  # страница подписанного документа /e/ (09.12): правая колонка и кнопки шапки
+  signers: "Подписанты"
+  audit_log: "Журнал подписания"
+  download_combined_pdf: "Скачать одним PDF"
+  not_completed: "Не подписано"
+  not_completed_yet: "Ещё не подписано"
+  not_viewed: "Не просмотрено"
+  not_viewed_yet: "Ещё не просмотрено"
+  not_invited_yet: "Ещё не приглашён"
   date:
     formats:
       default: "%d.%m.%Y"
