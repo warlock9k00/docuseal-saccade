@@ -1,3 +1,9 @@
+<%# Saccade, 2026-12-09: DocuSeal 3.3.8 submissions/show.html.erb (admin submission page and the signer's /e/ view)
+    plus "Copy link" in the header, admin only, also on the phone where the recipients panel is hidden:
+    - signed by all: DocuSeal's own signed /e/<submission> link to view and download the document (as in the "copy of
+      documents" email, valid 1 h 20 min there), here valid 7 days; after that the page offers to email a copy;
+    - not signed yet, several signers: a menu with each waiting signer's personal link /s/<slug>; the company's own
+      role (the signed-in user) is not listed; nothing once someone declined. One signer: DocuSeal's own "Copy share link" further down. %>
 <% content_for(:native_title, @submission.name || @submission.template&.name) if turbo_native_app? %>
 <% native_tab = (params[:tab] == 'recipients' ? 'recipients' : 'document') if turbo_native_app? %>
 <% if local_assigns[:is_preview] %>
@@ -56,6 +62,37 @@
             <native-action data-label="<%= t('re_send_emails') %>" data-icon="mail_forward">
               <%= button_to button_title(title: t('re_send_emails'), title_class: 'hidden md:inline', disabled_with: t('sending'), icon: svg_icon('mail_forward', class: 'w-6 h-6')), submission_resend_email_index_path(@submission), class: 'white-button', data: { turbo_confirm: t('are_you_sure_you_want_to_re_send_email_to_n_recipients', count: pending_submitters_count) } %>
             </native-action>
+          <% end %>
+        <% end %>
+        <% if signed_in? && !local_assigns[:is_preview] && can?(:read, @submission) %>
+          <% if @submission.completed_at? && (saccade_last = @submission.submitters.select(&:completed_at?).max_by(&:completed_at)) %>
+            <span class="tooltip tooltip-bottom tooltip-no-touch" data-tip="Link to view and download the signed document, valid 7 days">
+              <%= render 'shared/clipboard_copy', text: submissions_preview_url(@submission.slug, sig: saccade_last.signed_id(expires_in: 7.days, purpose: :download_completed), host: form_link_host), class: 'white-button', icon_class: 'w-6 h-6', copy_title: t('copy_link'), copied_title: t('copied') %>
+            </span>
+          <% elsif !@submission.completed_at? && @submission.submitters.to_a.size > 1 && !is_generating && !@submission.archived_at? && !@submission.template&.archived_at? && !@submission.expired? && @submission.submitters.none?(&:declined_at?) %>
+            <% saccade_waiting = (@submission.template_submitters || @submission.template.submitters).filter_map { |item| (s = @submission.submitters.find { |e| e.uuid == item['uuid'] }) && !s.completed_at? && !s.declined_at? && s.email != current_user.email ? [item['name'], s] : nil } %>
+            <% if saccade_waiting.any? %>
+              <style>
+                .saccade-copy-menu { width: 20rem; max-width: calc(100vw - 2rem); }
+                .saccade-copy-menu li label { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+                .saccade-copy-menu li label > span { align-items: flex-start; }
+              </style>
+              <div class="dropdown dropdown-end">
+                <label tabindex="0" class="white-button" aria-label="<%= t('copy_link') %>">
+                  <%= svg_icon('link', class: 'w-6 h-6') %>
+                  <span class="hidden md:inline"><%= t('copy_link') %></span>
+                  <span class="hidden md:inline"><%= svg_icon('chevron_down', class: 'w-5 h-5 shrink-0') %></span>
+                </label>
+                <ul tabindex="0" class="saccade-copy-menu z-10 dropdown-content p-2 mt-2 shadow menu text-base bg-base-100 rounded-box">
+                  <% saccade_waiting.each do |role, s| %>
+                    <% label = [role, s.name.presence || s.email.presence || s.phone].compact.join(': ') %>
+                    <li>
+                      <%= render 'shared/clipboard_copy', text: submit_form_url(slug: s.slug, host: form_link_host), class: 'flex', icon_class: 'w-5 h-5 shrink-0', copy_title: label, copy_title_md: label, copied_title: t('copied'), copied_title_md: t('copied') %>
+                    </li>
+                  <% end %>
+                </ul>
+              </div>
+            <% end %>
           <% end %>
         <% end %>
         <% if @submission.submitters.to_a.any?(&:completed_at?) %>
