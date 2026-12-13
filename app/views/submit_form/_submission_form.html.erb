@@ -5,6 +5,29 @@
 <% saccade_fields = Submissions.filtered_conditions_fields(submitter) %>
 <% saccade_fields = SaccadeAgreementNo.form_fields(saccade_fields, submitter) if defined?(SaccadeAgreementNo) %>
 <% data_fields = SaccadeI18n.localize_fields(saccade_fields, saccade_lang, submitter.submission.template_id).to_json %>
+<%# Saccade 2026-12-11: the company sees its NDA number in the box on its own page — before signing the number it will get, after signing the number it got %>
+<% saccade_no_field, saccade_no_value = (SaccadeAgreementNo.own_page_number(submitter) if defined?(SaccadeAgreementNo)) %>
+<% if saccade_no_field && saccade_no_value.present? %>
+  <% Array(saccade_no_field['areas']).each do |area| %>
+    <template data-saccade-agreement-no="page-<%= area['attachment_uuid'] %>-<%= area['page'] %>"><%= render 'submissions/value', area:, field: saccade_no_field, attachments_index: {}, value: saccade_no_value, submitter:, page_width: 1000, page_height: 1000 %></template>
+  <% end %>
+  <script nonce="<%= content_security_policy_nonce %>">
+    (function () {
+      function place () {
+        document.querySelectorAll('template[data-saccade-agreement-no]').forEach(function (t) {
+          var page = document.getElementById(t.dataset.saccadeAgreementNo);
+          if (!page || page.querySelector('[data-saccade-agreement-no-value]')) return;
+          var box = document.createElement('div');
+          box.setAttribute('data-saccade-agreement-no-value', '');
+          box.appendChild(t.content.cloneNode(true));
+          page.appendChild(box);
+        });
+      }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', place); else place();
+      document.addEventListener('turbo:load', place);
+    })();
+  </script>
+<% end %>
 <% invite_submitters = (submitter.submission.template_submitters || submitter.submission.template.submitters).select { |s| s['invite_by_uuid'] == submitter.uuid && submitter.submission.submitters.none? { |e| e.uuid == s['uuid'] } }.to_json %>
 <% optional_invite_submitters = (submitter.submission.template_submitters || submitter.submission.template.submitters).select { |s| s['optional_invite_by_uuid'] == submitter.uuid && submitter.submission.submitters.none? { |e| e.uuid == s['uuid'] } }.to_json %>
 <submission-form data-native-platform="<%= turbo_native_ios? ? 'ios' : (turbo_native_android? ? 'android' : '') %>" data-attribution="<%= !turbo_native_app? %>" data-is-demo="<%= Docuseal.demo? %>" data-schema="<%= schema.to_json %>" data-reuse-signature="<%= configs[:reuse_signature] %>" data-require-signing-reason="<%= configs[:require_signing_reason] %>" data-with-signature-id="<%= configs[:with_signature_id] %>" data-with-field-labels="<%= configs[:with_field_labels] %>" data-with-confetti="<%= configs[:with_confetti] %>" data-completed-redirect-url="<%= submitter.preferences['completed_redirect_url'].presence || submitter.submission.template&.preferences&.dig('completed_redirect_url') %>" data-completed-message="<%= SaccadeI18n.localize_completed(configs[:completed_message]&.compact_blank.presence || submitter.submission.template&.preferences&.dig('completed_message') || {}, saccade_lang, submitter.submission.template_id).to_json %>" data-completed-button="<%= configs[:completed_button].to_json %>" data-go-to-last="<%= submitter.preferences.key?('go_to_last') ? submitter.preferences['go_to_last'] : submitter.opened_at? %>" data-submitter="<%= submitter.to_json(only: %i[uuid slug name phone email]) %>" data-can-send-email="<%= Docuseal.multitenant? || Accounts.can_send_emails?(submitter.submission.account) %>" data-optional-invite-submitters="<%= optional_invite_submitters %>" data-invite-submitters="<%= invite_submitters %>" data-attachments="<%= data_attachments %>" data-fields="<%= data_fields %>" data-values="<%= submitter.values.to_json %>" data-with-typed-signature="<%= configs[:with_typed_signature] %>" data-signature-text="<%= params[:signature] %>" data-prefill-signature="<%= local_assigns[:prefill_signature]&.to_json %>" data-prefill-initials="<%= local_assigns[:prefill_initials]&.to_json %>" data-current-user="<%= local_assigns[:current_user_data]&.to_json %>" data-remember-signature="<%= configs[:prefill_signature] %>" data-dry-run="<%= local_assigns[:dry_run] %>" data-view-token="<%= Submitter.signed_id_verifier.generate(submitter.slug, purpose: :view_form, expires_in: 1.minute) unless local_assigns[:dry_run] %>" data-expand="<%= local_assigns[:expand] %>" data-scroll-padding="<%= local_assigns[:scroll_padding] %>" data-language="<%= I18n.locale.to_s.split('-').first %>"></submission-form>

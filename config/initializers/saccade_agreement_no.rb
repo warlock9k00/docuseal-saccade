@@ -8,7 +8,7 @@
 #  - when the company completes (signing form or the batch page /to-sign, both go through Submitters::SubmitValues),
 #    an empty "Agreement No." of that signer gets the next number of its project: 01, 02, … (two digits, more if needed).
 # Projects: templates printing the same prefix share one sequence; which templates share one is site data, kept in
-# config/saccade_texts.yml (agreement_no_groups: template id -> project key; that file is not published).
+# config/saccade_texts.yml (agreement_no_groups: template id -> project key; 2026-12-13, that file is not published).
 # Any other template with such a field — its own sequence. If the file has no agreement_no_groups, no number is put in
 # (an empty number is better than a duplicate) and the error is in the log. Test copies (TEST audit, docuseal-tools/clone.rb) are separate templates: their own sequence, real
 # numbers are not used up. A number already entered by hand stays. Check: docuseal-tools/tests/agreement_no_check.rb.
@@ -68,6 +68,20 @@ module SaccadeAgreementNo
   # the signing form: no "Agreement No." step for the signer who would fill it
   def form_fields(fields, submitter)
     fields.reject { |f| f['name'] == FIELD && f['submitter_uuid'] == submitter.uuid }
+  end
+
+  # 2026-12-11: the signing page draws the signer's own fields only through the form, and the form has no number step,
+  # so the company saw an empty box before and after signing (the PDF had the number). The company's own page now shows
+  # the number it got or, before signing, the number it will get. Returns [field, value] or nil.
+  def own_page_number(submitter)
+    uuid = field_uuid(submitter)
+    return unless uuid
+
+    field = fields_of(submitter.submission).find { |f| f['uuid'] == uuid }
+    [field, submitter.values[uuid].presence || next_number(submitter)]
+  rescue StandardError => e
+    Rails.logger.error("[saccade_agreement_no] page number, submitter #{submitter&.id}: #{e.class}: #{e.message}")
+    nil
   end
 end
 
