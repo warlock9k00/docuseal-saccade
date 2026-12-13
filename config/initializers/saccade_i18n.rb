@@ -58,6 +58,21 @@ module SaccadeI18n
                               .merge(texts['name_parts_ru'] || {})
   end
 
+  # 2026-12-11: a signing page gets only what it needs (shared/_saccade_lang.html.erb). The whole maps there showed every
+  # signer the names of all templates (other clients and people) and every option label.
+  # names: the page's own document names (submission, template) -> the entries whose key is part of one of them
+  def names_ru_for(*names)
+    names = names.flatten.filter_map { |n| n.to_s.presence }
+    names_ru.select { |k, _| names.any? { |n| n.include?(k.to_s) } }
+  end
+
+  # the page's own fields -> Russian labels of their options (form.vue shows option.value)
+  def options_ru_for(fields)
+    values = Array(fields).flat_map { |f| f.is_a?(Hash) ? Array(f['options']) : [] }
+                          .filter_map { |o| o['value'].to_s.strip.presence if o.is_a?(Hash) }
+    options_ru.slice(*values)
+  end
+
   def lang_from(cookies, request)
     l = cookies[:saccade_lang].to_s
     return l if %w[en ru].include?(l)
